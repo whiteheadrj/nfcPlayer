@@ -1,0 +1,12 @@
+[Unit]
+Description=Auto-reconnect paired Bluetooth headphones for the NFC player
+After=bluetooth.target
+
+[Service]
+ExecStart=/bin/bash %h/nfc-player/bt-reconnect.sh
+Restart=always
+RestartSec=10
+# Environment=BT_RECONNECT_SECONDS=20
+
+[Install]
+WantedBy=default.target
