@@ -37,6 +37,18 @@ polkit.addRule(function(action, subject) {
 EOF
 sudo systemctl restart polkit pcscd 2>/dev/null || true
 
+echo "==> Keeping logs across reboots..."
+# Raspberry Pi OS keeps the journal in RAM only (40-rpi-volatile-storage.conf),
+# so a reboot wipes the player's history. Persist it, capped to spare the SD card.
+sudo mkdir -p /etc/systemd/journald.conf.d
+sudo tee /etc/systemd/journald.conf.d/60-persistent-storage.conf >/dev/null <<'EOF'
+[Journal]
+Storage=persistent
+SystemMaxUse=100M
+EOF
+sudo systemctl restart systemd-journald
+sudo journalctl --flush  # move what's in RAM so far onto disk
+
 echo "==> Enabling the InnoMaker HiFi DAC HAT (PCM5122)..."
 # The HAT has no ID EEPROM, so its device-tree overlay (the Allo Boss one,
 # per InnoMaker's manual) must be enabled by hand. Onboard audio is disabled
@@ -119,7 +131,7 @@ if [ "$NEED_REBOOT" = 1 ]; then
   echo "  once more (it's idempotent) to set it as the default output."
 fi
 echo
-echo "  Logs:          journalctl --user -u nfc-player -f"
+echo "  Logs:          journalctl --user-unit nfc-player -f"
 echo "  Register tags: systemctl --user stop nfc-player"
 echo "                 python3 $APP_DIR/nfc_player.py --register"
 echo "                 systemctl --user start nfc-player"

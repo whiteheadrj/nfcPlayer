@@ -17,7 +17,9 @@ it's playing stops it.
 The first play of a book streams it and downloads a copy in the background;
 after that it plays from the local cache — instant start, no re-downloading,
 and it keeps working if the network is down. The cache is capped (1 GB by
-default) and the least-recently-played books are evicted when it fills.
+default) and the least-recently-played books are evicted when it fills. When
+a link is changed or removed in the sheet, the old cached copy is deleted on
+the next sheet refresh (every 5 minutes).
 
 ## Install (on the Pi)
 
@@ -73,7 +75,7 @@ systemctl --user restart nfc-player nfc-bt-reconnect
 
 You can also skip register mode entirely: tap an unknown tag while the player
 is running and its UID appears in the logs
-(`journalctl --user -u nfc-player -f`).
+(`journalctl --user-unit nfc-player -f`).
 
 ### Link column notes
 
@@ -85,8 +87,8 @@ is running and its UID appears in the logs
   background cache download follows the confirm form, so from the second tap
   on they play fine from the local copy.
 - If you re-record a book, upload it as a **new** file and update the link —
-  the changed URL busts the cache. Replacing the contents behind the same
-  link keeps playing the old cached copy.
+  the changed URL busts the cache (and the old copy is deleted). Replacing the
+  contents behind the same link keeps playing the old cached copy.
 - The sheet itself must be viewable by "Anyone with the link" (it already is).
 
 ## Bluetooth headphones
@@ -176,7 +178,7 @@ set it in `~/.config/systemd/user/nfc-bt-reconnect.service`.
 - **Headphones won't connect** — `bluetoothctl show` should say `Powered: yes`
   (if it's blocked: `sudo rfkill unblock bluetooth`), and
   `bluetoothctl info <MAC>` should show `Paired: yes` and `Trusted: yes`.
-  Reconnect attempts log to `journalctl --user -u nfc-bt-reconnect -f`.
+  Reconnect attempts log to `journalctl --user-unit nfc-bt-reconnect -f`.
 - **Headphones connect but are silent** — `wpctl status` should list a
   `bluez_output…` sink and a matching `output.rca_plus_bt_bluez_output…`
   stream. If there's no `bluez_output` sink, check
@@ -186,6 +188,7 @@ set it in `~/.config/systemd/user/nfc-bt-reconnect.service`.
   2.4 GHz Wi-Fi. Cached books don't touch the network; for first plays, 5 GHz
   Wi-Fi or Ethernet avoids the contention.
 - **Tag reads but nothing plays** — watch the logs
-  (`journalctl --user -u nfc-player -f`): an unknown UID means the sheet row
+  (`journalctl --user-unit nfc-player -f`; they survive reboots — add `-b -1`
+  for the previous boot): an unknown UID means the sheet row
   doesn't match (the UID must match exactly, no spaces); a player error means
   the URL isn't a streamable audio file.

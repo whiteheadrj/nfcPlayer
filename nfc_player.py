@@ -125,6 +125,11 @@ class TagTable:
         with self._lock:
             return self._table.get(uid)
 
+    def urls(self) -> set:
+        """Every audio URL currently in the sheet."""
+        with self._lock:
+            return {url for _title, url in self._table.values()}
+
     @property
     def loaded(self) -> bool:
         with self._lock:
@@ -216,6 +221,23 @@ class AudioCache:
             r'<input type="hidden" name="([^"]+)" value="([^"]*)"', html
         )
         return m.group(1) + "?" + urllib.parse.urlencode(dict(fields))
+
+    def prune(self, keep_urls: set):
+        """Delete cached files whose URL is no longer in the sheet."""
+        if not self.enabled:
+            return
+        if not keep_urls:
+            # An empty sheet is more likely a bad fetch than intent; keep everything.
+            return
+        keep = {os.path.basename(self._path(url)) for url in keep_urls}
+        for name in os.listdir(self.dir):
+            if not name.endswith(".audio") or name in keep:
+                continue
+            try:
+                os.remove(os.path.join(self.dir, name))
+                log.info("Removed %s from cache (link no longer in sheet)", name)
+            except OSError as exc:
+                log.warning("Could not remove %s from cache: %s", name, exc)
 
     def _evict(self):
         files = [
@@ -312,9 +334,14 @@ def run_register_mode():
 
 def run_player():
     tags = TagTable()
-    tags.refresh()
-
     cache = AudioCache(CACHE_DIR, CACHE_MAX_MB)
+
+    def refresh_sheet():
+        # Prune only after a successful fetch, so a network blip never empties the cache.
+        if tags.refresh():
+            cache.prune(tags.urls())
+
+    refresh_sheet()
     player = Player()
     uids: "queue.Queue[str]" = queue.Queue()
     monitor = CardMonitor()
@@ -337,7 +364,7 @@ def run_player():
             uid = uids.get(timeout=5)
         except queue.Empty:
             if time.monotonic() - last_refresh > SHEET_REFRESH_SECONDS:
-                tags.refresh()
+                refresh_sheet()
                 last_refresh = time.monotonic()
             continue
 
@@ -350,7 +377,7 @@ def run_player():
         entry = tags.lookup(uid)
         if entry is None:
             # Maybe the row was just added — refresh and retry once.
-            tags.refresh()
+            refresh_sheet()
             last_refresh = time.monotonic()
             entry = tags.lookup(uid)
         if entry is None:
